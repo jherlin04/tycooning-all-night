@@ -69,7 +69,10 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-o
   repeating-linear-gradient(120deg,transparent 0 22px,#ffffff08 22px 24px),
   linear-gradient(110deg,#000 0 55%,#2a0a10 55% 100%);
   border:1px solid var(--line);padding:14px;display:grid;gap:10px;align-content:center;justify-items:center;text-align:center;position:relative}
-.felt .cards{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.pile{position:relative;width:min(100%,360px);height:104px}
+.play-group{position:absolute;top:var(--pile-y);left:var(--pile-x);display:flex;align-items:flex-start;z-index:var(--pile-z);transform:translateX(-50%) rotate(var(--pile-rotation));transform-origin:center}
+.play-group .card{--w:clamp(42px,8vw,56px);margin-left:-26px;transform:rotate(var(--tilt,0deg))}
+.play-group .card:first-child{margin-left:0}
 .felt .by{font:600 13px var(--f-body);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
 .felt .open{font:400 26px var(--f-disp);letter-spacing:.05em;text-transform:uppercase}
 .rev{background:var(--gold);color:#0a0a0c}
@@ -90,8 +93,6 @@ button.card:hover{transform:translateY(-4px)}
 .card.sel{transform:translateY(-14px);outline:3px solid var(--gold)}
 .card.recv::after{content:"IN";position:absolute;top:-8px;right:-4px;background:var(--gold);color:#000;font:400 10px var(--f-disp);padding:2px 4px;letter-spacing:.06em}
 .card.dim{opacity:.55}
-.log{font-size:13px;color:var(--mute);display:grid;gap:3px;max-height:150px;overflow:auto}
-.log div:first-child{color:var(--fg)}
 .av{display:inline-block;width:40px;height:40px;flex:none;border:2px solid var(--line);overflow:hidden;transform:skewX(-6deg);background:var(--panel2)}
 .av.lg{width:56px;height:56px}
 .av svg,.av img{object-position:center 20%;width:100%;height:100%;display:block;object-fit:cover;transform:skewX(6deg) scale(1.12)}
@@ -193,33 +194,30 @@ function evalPlay(cards,table,rev){
 const nm=(N,i)=>(N.seats[i]&&N.seats[i].name)||('Seat '+(i+1));
 const actives=N=>[0,1,2,3].filter(i=>N.hands[i].length>0);
 function nextActive(N,i){for(let k=1;k<=4;k++){const j=(i+k)%4;if(N.hands[j].length>0&&!N.passed[j])return j}return i}
-const push=(N,m)=>{N.log.push(m);if(N.log.length>40)N.log.shift()};
 const seatAt=(N,p)=>N.ranks.findIndex(r=>r===p);
 function describe(ev){return ev.wonder?'the ★ Wonder':ev.count===1?'a '+rankName(ev.ri,1):SIZE[ev.count].toLowerCase()+' of '+rankName(ev.ri,2)}
 function finishRound(N){
   N.table=null;N.phase='roundEnd';
   N.out.forEach((s,p)=>{N.ranks[s]=p;N.scores[s]+=POINTS[p]});
-  push(N,'Round '+N.round+' over. '+nm(N,N.out[0])+' is the Tycoon.');
 }
 function applyPlay(S,seat,cards){
   const N=structuredClone(S);const ev=evalPlay(cards,N.table,N.revolution);
   if(!ev.ok||!cards.every(c=>N.hands[seat].includes(c)))return null;
   N.hands[seat]=N.hands[seat].filter(c=>!cards.includes(c));N.n++;
-  N.shown={cards:sortHand(cards),by:seat};
-  let line=nm(N,seat)+' played '+describe(ev);
-  if(ev.revo){N.revolution=!N.revolution;N.event={t:N.revolution?'rev':'counter',n:N.n,by:seat};line+=N.revolution?' · REVOLUTION':' · COUNTER-REVOLUTION'}
-  if(ev.wonder){N.event={t:'wonder',n:N.n,by:seat};line+=' · trick ends'}
-  else if(ev.stop&&!ev.s3){if(!ev.revo)N.event={t:'stop',n:N.n,by:seat};line+=' · 8-stop'}
-  if(ev.s3){N.event={t:'s3',n:N.n,by:seat};line+=' · 3♠ beats the Joker · trick ends'}
-  push(N,line);
+  if(S.trickEnded||(!S.table&&S.shown))N.plays=[];
+  N.plays=(N.plays||[]).concat([{cards:sortHand(cards),by:seat}]).slice(-5);
+  N.trickEnded=!!ev.stop;
+  if(ev.revo){N.revolution=!N.revolution;N.event={t:N.revolution?'rev':'counter',n:N.n,by:seat}}
+  if(ev.wonder)N.event={t:'wonder',n:N.n,by:seat};
+  else if(ev.stop&&!ev.s3&&!ev.revo)N.event={t:'stop',n:N.n,by:seat};
+  if(ev.s3)N.event={t:'s3',n:N.n,by:seat};
   N.table=ev.stop?null:{count:ev.count,ri:ev.ri,by:seat};
   N.passed=[false,false,false,false];
   if(N.hands[seat].length===0){
-    N.out.push(seat);push(N,nm(N,seat)+' is out ('+['1st','2nd','3rd','4th'][N.out.length-1]+')');
+    N.out.push(seat);
     const tyc=N.round>1?seatAt(N,0):-1;
     if(tyc>=0&&N.out.length===1&&seat!==tyc&&N.hands[tyc].length>0){
       N.fallen=tyc;N.hands[tyc]=[];N.event={t:'fall',n:N.n,by:tyc};
-      push(N,nm(N,tyc)+' did not finish first and falls to Beggar');
     }
   }
   const act=actives(N);
@@ -236,15 +234,14 @@ function applyPass(S,seat){
   const N=structuredClone(S);N.n++;N.passed[seat]=true;
   const others=actives(N).filter(i=>i!==N.table.by);
   if(others.every(i=>N.passed[i])){
-    const by=N.table.by;N.passed=[false,false,false,false];N.table=null;N.shown=null;
+    const by=N.table.by;N.passed=[false,false,false,false];N.table=null;N.plays=[];N.trickEnded=false;
     N.turn=N.hands[by].length?by:nextActive(N,by);
-    push(N,'Everyone passed · '+nm(N,N.turn)+' leads');
   }else N.turn=nextActive(N,seat);
   return N;
 }
 function startRound(N){
-  N.hands=deal();N.table=null;N.shown=null;N.revolution=false;N.out=[];N.passed=[false,false,false,false];N.n++;N.event=null;N.trade={};N.fallen=null;
-  if(N.round===1){N.ranks=[null,null,null,null];N.turn=Math.floor(Math.random()*4);N.phase='play';push(N,'Round 1 · '+nm(N,N.turn)+' leads')}
+  N.hands=deal();N.table=null;N.plays=[];N.trickEnded=false;N.revolution=false;N.out=[];N.passed=[false,false,false,false];N.n++;N.event=null;N.trade={};N.fallen=null;
+  if(N.round===1){N.ranks=[null,null,null,null];N.turn=Math.floor(Math.random()*4);N.phase='play'}
   else{
     let k=0;
     for(const[a,b,n]of[[0,3,2],[1,2,1]]){
@@ -253,14 +250,14 @@ function startRound(N){
       N.hands[poor]=N.hands[poor].filter(c=>!give.includes(c));N.hands[rich]=N.hands[rich].concat(give);
       N.trade[k++]={rich,poor,n,done:false,got:give};
     }
-    N.phase='trade';push(N,'Round '+N.round+' · trading cards');
+    N.phase='trade';
   }
 }
 function giveBack(N,k,cards){
   const t=N.trade[k];
   if(!t||t.done||cards.length!==t.n||cards.some(c=>isW(c)||!N.hands[t.rich].includes(c)))return false;
   N.hands[t.rich]=N.hands[t.rich].filter(c=>!cards.includes(c));N.hands[t.poor]=N.hands[t.poor].concat(cards);
-  t.done=true;N.n++;push(N,nm(N,t.rich)+' gave '+t.n+' card'+(t.n>1?'s':'')+' to '+nm(N,t.poor));return true;
+  t.done=true;N.n++;return true;
 }
 function botMove(N,seat){
   const h=N.hands[seat],rev=N.revolution,t=N.table;
@@ -344,7 +341,7 @@ function buildPicker(){
 function newTable(){
   const seats={};for(let i=0;i<4;i++)seats[i]=blank();
   return{v:2,phase:'lobby',hostId:myId,seats,round:0,scores:[0,0,0,0],ranks:[null,null,null,null],hands:{0:[],1:[],2:[],3:[]},
-    table:null,shown:null,fallen:null,passed:[false,false,false,false],out:[],revolution:false,turn:0,n:1,log:['Table created'],trade:{},event:null};
+    table:null,plays:[],trickEnded:false,fallen:null,passed:[false,false,false,false],out:[],revolution:false,turn:0,n:1,trade:{},event:null};
 }
 function commit(N){
   S=N;
@@ -376,13 +373,13 @@ function handleAction(tok,m){
     case'bot':{const i=m.i|0;if(host&&S.phase==='lobby'&&i>=0&&i<4&&!taken(S.seats[i]))seatPatch(i,{id:'',name:'Shadow '+'ABCD'[i],bot:true,av:botAv(i)});break}
     case'rmbot':{const i=m.i|0;if(host&&S.phase==='lobby'&&i>=0&&i<4&&S.seats[i].bot)seatPatch(i,blank());break}
     case'fill':if(host&&S.phase==='lobby'){for(let k=0;k<4;k++)if(!taken(N.seats[k]))N.seats[k]={id:'',name:'Shadow '+'ABCD'[k],bot:true,av:botAv(k)};N.n++;R=N}break;
-    case'tobot':{const i=m.i|0;if(host&&i>=0&&i<4&&S.seats[i].id&&S.seats[i].id!==myId&&!S.seats[i].bot){N.seats[i]={id:'',name:'Shadow '+'ABCD'[i],bot:true,av:botAv(i)};N.n++;push(N,'Seat '+(i+1)+' is now a bot');R=N}break}
-    case'start':if(host&&S.phase==='lobby'&&[0,1,2,3].every(k=>taken(S.seats[k]))){N.round=1;N.scores=[0,0,0,0];N.log=[];startRound(N);R=N}break;
+    case'tobot':{const i=m.i|0;if(host&&i>=0&&i<4&&S.seats[i].id&&S.seats[i].id!==myId&&!S.seats[i].bot){N.seats[i]={id:'',name:'Shadow '+'ABCD'[i],bot:true,av:botAv(i)};N.n++;R=N}break}
+    case'start':if(host&&S.phase==='lobby'&&[0,1,2,3].every(k=>taken(S.seats[k]))){N.round=1;N.scores=[0,0,0,0];startRound(N);R=N}break;
     case'play':if(S.phase==='play'&&me>=0&&S.turn===me)R=applyPlay(S,me,cards);break;
     case'pass':if(S.phase==='play'&&me>=0&&S.turn===me)R=applyPass(S,me);break;
     case'give':{if(S.phase!=='trade'||me<0)break;const k=Object.keys(S.trade).find(x=>S.trade[x].rich===me&&!S.trade[x].done);if(k!=null&&giveBack(N,k,cards.slice(0,2)))R=N;break}
     case'cont':if(me>=0&&S.phase==='roundEnd'){if(N.round>=3){N.phase='gameEnd';N.n++}else{N.round++;startRound(N)}R=N}break;
-    case'again':if(host&&S.phase==='gameEnd'){N.phase='lobby';N.round=0;N.scores=[0,0,0,0];N.ranks=[null,null,null,null];N.hands={0:[],1:[],2:[],3:[]};N.table=null;N.shown=null;N.out=[];N.revolution=false;N.event=null;N.trade={};N.fallen=null;N.log=['New game'];N.n++;R=N}break;
+    case'again':if(host&&S.phase==='gameEnd'){N.phase='lobby';N.round=0;N.scores=[0,0,0,0];N.ranks=[null,null,null,null];N.hands={0:[],1:[],2:[],3:[]};N.table=null;N.plays=[];N.trickEnded=false;N.out=[];N.revolution=false;N.event=null;N.trade={};N.fallen=null;N.n++;R=N}break;
   }
   if(R)commit(R);
 }
@@ -465,7 +462,7 @@ function schedule(){
   if(!S||role!=='host')return;
   if(S.phase==='trade'){
     const ks=Object.keys(S.trade);
-    if(ks.every(k=>S.trade[k].done)){botTimer=setTimeout(()=>{if(!S||S.phase!=='trade')return;const N=structuredClone(S);N.phase='play';N.turn=seatAt(N,3);N.n++;push(N,nm(N,N.turn)+' leads');commit(N)},700);return}
+    if(ks.every(k=>S.trade[k].done)){botTimer=setTimeout(()=>{if(!S||S.phase!=='trade')return;const N=structuredClone(S);N.phase='play';N.turn=seatAt(N,3);N.n++;commit(N)},700);return}
     const k=ks.find(x=>!S.trade[x].done&&S.seats[S.trade[x].rich].bot);
     if(k!=null)botTimer=setTimeout(()=>{const t=S&&S.trade[k];if(!t||t.done)return;const N=structuredClone(S);
       const cards=N.hands[t.rich].filter(c=>!isW(c)).sort((a,b)=>baseOf(a)-baseOf(b)).slice(0,t.n);
@@ -484,13 +481,13 @@ function schedule(){
 
 /* ---------- rendering ---------- */
 function cardHtml(c,o){
-  o=o||{};let cls='card',inner;
+  o=o||{};let cls='card',inner;const style=o.tilt==null?'':' style="--tilt:'+o.tilt+'deg"';
   if(isJ(c)){cls+=' joker';inner='<span class="r">JOKER</span><span class="s">★</span>'}
   else if(isW(c)){cls+=' wonder';inner='<span class="r">WONDER</span><span class="s">★</span>'}
   else{const s=c[1];if(s==='H'||s==='D')cls+=' red';inner='<span class="r">'+rl(c[0])+'</span><span class="s">'+({S:'♠',H:'♥',D:'♦',C:'♣'})[s]+'</span>'}
   if(o.sel)cls+=' sel';if(o.recv)cls+=' recv';
-  if(o.btn)return'<button type="button" class="'+cls+'" data-act="card" data-id="'+c+'" aria-pressed="'+(!!o.sel)+'" aria-label="'+esc(c)+'">'+inner+'</button>';
-  return'<div class="'+cls+'">'+inner+'</div>';
+  if(o.btn)return'<button type="button" class="'+cls+'"'+style+' data-act="card" data-id="'+c+'" aria-pressed="'+(!!o.sel)+'" aria-label="'+esc(c)+'">'+inner+'</button>';
+  return'<div class="'+cls+'"'+style+'>'+inner+'</div>';
 }
 function showBanner(ev){
   const T={stop:['8 STOP','',''],wonder:['★ Wonder ★','','w'],rev:['Revolution','Order flipped','g'],counter:['Counter-revolution','Order restored','g'],s3:['3♠ strikes','Beats the Joker · trick ends','w'],fall:['Tycoon falls','Dropped to Beggar','']}[ev.t];
@@ -551,7 +548,13 @@ function boardHtml(){
   }).join('')+'</div>';
   h+='<section class="felt">';
   if(ph==='trade')h+='<div class="open">Trade phase</div><div class="by">Higher ranks hand back cards, then the Beggar leads</div>';
-  else if(S.shown){h+='<div class="cards">'+S.shown.cards.map(c=>cardHtml(c)).join('')+'</div><div class="by">'+esc(nm(S,S.shown.by))+(S.table?'':' · trick ended')+'</div>'}
+  else if(S.plays&&S.plays.length){
+    const plays=S.plays.slice(-5);
+    h+='<div class="pile" role="img" aria-label="Recent played cards">'+plays.map((play,i)=>{
+      const offset=(i-(plays.length-1)/2)*5;
+      return'<div class="play-group" style="--pile-x:calc(50% + '+offset+'px);--pile-y:'+(4+i*4)+'px;--pile-z:'+i+';--pile-rotation:'+((i%2?-4:3)+(i-2))+'deg">'+play.cards.map((c,j)=>cardHtml(c,{tilt:(j-(play.cards.length-1)/2)*5})).join('')+'</div>';
+    }).join('')+'</div><div class="by">'+esc(nm(S,plays[plays.length-1].by))+(S.trickEnded?' · trick ended':'')+'</div>';
+  }
   else h+='<div class="open">Open table</div><div class="by">'+(ph==='play'?esc(nm(S,S.turn))+' leads with anything':'')+'</div>';
   h+='</section><section class="me">';
   if(me>=0){
@@ -560,7 +563,7 @@ function boardHtml(){
     h+='<div class="row" style="justify-content:center">'+avHtml(S.seats[me].av,'',botAv(me))+'<b>'+esc(nm(S,me))+'</b>'+(S.ranks[me]!=null?'<span class="tag d">'+TITLES[S.ranks[me]]+'</span>':'')+(S.fallen===me?'<span class="tag">Fell to Beggar</span>':'')+'</div><div class="hint" id="hint"></div><div class="row" style="justify-content:center" id="ctrl"></div>';
     h+='<div class="hand">'+hand.map(c=>cardHtml(c,{btn:true,sel:sel.has(c),recv:got.includes(c)})).join('')+'</div>';
   }else h+='<p class="note" style="text-align:center">You are watching this game.</p>';
-  h+='</section><section class="panel log" aria-label="Game log">'+S.log.slice(-8).reverse().map(l=>'<div>'+esc(l)+'</div>').join('')+'</section>';
+  h+='</section>';
   if(isHost()){
     const hs=[0,1,2,3].filter(i=>!S.seats[i].bot&&S.seats[i].id&&S.seats[i].id!==myId);
     if(hs.length)h+='<div class="row"><span class="note">Someone left?</span>'+hs.map(i=>'<button class="btn sm ghost" type="button" data-act="tobot" data-i="'+i+'">Replace '+esc(nm(S,i))+' with a bot</button>').join('')+'</div>';
