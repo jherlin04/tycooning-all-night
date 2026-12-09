@@ -130,7 +130,7 @@ details ul{margin:10px 0 0;padding-left:18px;display:grid;gap:5px;color:#d6d6de}
     <div class="logo">Tycooning All <b>Night</b></div>
     <div class="ctl">
       <label>Avatar<button class="avbtn" id="avbtn" type="button" aria-expanded="false" aria-controls="picker" title="Choose avatar"></button></label>
-      <label for="pname">Your name<input id="pname" maxlength="14" autocomplete="off" placeholder="Player"></label>
+      <label for="pname">Your name<input id="pname" maxlength="14" autocomplete="off" placeholder="Enter a name" required aria-required="true"></label>
     </div>
   </header>
   <div class="note" id="status" aria-live="polite"></div>
@@ -297,7 +297,8 @@ let S=null,role=null,peer=null,peerReady=false,hostConn=null,conns={},code='',er
 const blank=()=>({id:'',name:'',bot:false,av:''});
 const botAv=i=>'a'+((i*2+1)%7);
 const taken=s=>!!(s&&(s.id||s.bot));
-const cleanName=v=>String(v==null?'':v).replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,14)||'Player';
+const cleanName=v=>String(v==null?'':v).replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,14);
+const hasName=()=>!!cleanName($('#pname').value);
 const myName=()=>cleanName($('#pname').value);
 const genCode=()=>Array.from({length:4},()=>'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random()*23)]).join('');
 const isHost=()=>role==='host';
@@ -419,17 +420,20 @@ function openPeer(tries,keep){
   });
 }
 function hostTable(){
+  if(!hasName()){errMsg='Enter your name before hosting or joining a table.';render();return}
   role='host';code=genCode();S=newTable();
   S.seats[0]={id:myId,name:myName(),bot:false,av:myAv};
   store.set('tn-host',JSON.stringify({code,S}));
   openPeer(0,false);render();
 }
 function resumeTable(){
+  if(!hasName()){errMsg='Enter your name before hosting or joining a table.';render();return}
   let sv=null;try{sv=JSON.parse(store.get('tn-host')||'null')}catch(e){}
   if(!sv||!sv.S||sv.S.hostId!==myId)return;
   role='host';code=sv.code;S=sv.S;lastEv=-1;openPeer(0,true);render();
 }
 function joinTable(c){
+  if(!hasName()){errMsg='Enter your name before hosting or joining a table.';render();return}
   code=String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);
   if(code.length<4){errMsg='Enter the 4-letter table code.';render();return}
   if(typeof Peer==='undefined'){errMsg='The networking library did not load. Check your connection and reload.';render();return}
@@ -506,10 +510,15 @@ const offTag=i=>offline(i)?'<span class="tag">Offline</span>':'';
 function startHtml(){
   let sv=null;try{sv=JSON.parse(store.get('tn-host')||'null')}catch(e){}
   const canResume=sv&&sv.S&&sv.S.hostId===myId&&sv.S.phase!=='lobby';
+  const nameDisabled=hasName()?'':' disabled';
   return'<section class="panel" style="display:grid;gap:14px"><h2>Play with friends</h2><div class="grid2">'+
-    '<div class="seat"><div class="n">Host a table</div><p class="note" style="margin:0">You get a 4-letter code. Friends join with it from their own phone or computer.</p><div class="row"><button class="btn" type="button" data-act="create">Host a table</button>'+(canResume?'<button class="btn alt sm" type="button" data-act="resume">Resume table '+esc(sv.code)+'</button>':'')+'</div></div>'+
-    '<div class="seat"><div class="n">Join a table</div><div class="row"><label for="joincode" class="note" style="display:none">Table code</label><input id="joincode" maxlength="6" autocomplete="off" placeholder="CODE" style="width:110px;text-transform:uppercase"><button class="btn alt" type="button" data-act="join">Join</button></div></div>'+
+    '<div class="seat"><div class="n">Host a table</div><p class="note" style="margin:0">You get a 4-letter code. Friends join with it from their own phone or computer.</p><div class="row"><button class="btn" type="button" data-act="create"'+nameDisabled+'>Host a table</button>'+(canResume?'<button class="btn alt sm" type="button" data-act="resume"'+nameDisabled+'>Resume table '+esc(sv.code)+'</button>':'')+'</div></div>'+
+    '<div class="seat"><div class="n">Join a table</div><div class="row"><label for="joincode" class="note" style="display:none">Table code</label><input id="joincode" maxlength="6" autocomplete="off" placeholder="CODE" style="width:110px;text-transform:uppercase"><button class="btn alt" type="button" data-act="join"'+nameDisabled+'>Join</button></div></div>'+
     '</div></section>';
+}
+function updateEntryButtons(){
+  const disabled=!hasName();
+  document.querySelectorAll('[data-act="create"],[data-act="join"],[data-act="resume"]').forEach(b=>{b.disabled=disabled});
 }
 function lobbyHtml(){
   const me=mySeat(),host=isHost();
@@ -627,6 +636,7 @@ function init(){
   const n=store.get('tn-name');if(n)$('#pname').value=n;
   const v=validAv(store.get('tn-av'));if(v)myAv=v;
   buildPicker();paintAvatarUi();
+  $('#pname').addEventListener('input',updateEntryButtons);
   $('#pname').addEventListener('change',()=>store.set('tn-name',$('#pname').value));
   document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;act(b.dataset.act,b.dataset.i,b.dataset.id)});
   document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target&&e.target.id==='joincode')act('join')});
