@@ -31,6 +31,7 @@ h1,h2,h3{font-family:var(--f-disp);font-weight:400;letter-spacing:.04em;margin:0
 .logo b{color:var(--red);font-weight:400}
 .logo small{display:block;font:600 12px var(--f-body);letter-spacing:.2em;color:var(--mute);margin-top:6px}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.ctl input[type=range]{width:110px;height:36px;margin:0;accent-color:var(--red);cursor:pointer}
 .ctl label{display:grid;gap:3px;font:600 11px var(--f-body);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
 input{background:var(--panel2);border:1px solid var(--line);padding:8px 10px;border-radius:2px;min-width:0;width:130px}
 input:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
@@ -131,6 +132,7 @@ details ul{margin:10px 0 0;padding-left:18px;display:grid;gap:5px;color:#d6d6de}
     <div class="logo">Tycooning All <b>Night</b></div>
     <div class="ctl">
       <label>Avatar<button class="avbtn" id="avbtn" type="button" aria-expanded="false" aria-controls="picker" title="Choose avatar"></button></label>
+      <label for="vol">Volume<input id="vol" type="range" min="0" max="100" step="1" value="50" aria-label="Volume"></label>
       <button class="btn alt sm" id="mute" type="button" aria-pressed="false" title="Turn sound on or off">♪ Sound on</button>
       <label for="pname">Your name<input id="pname" maxlength="14" autocomplete="off" placeholder="Enter a name" required aria-required="true"></label>
     </div>
@@ -491,20 +493,39 @@ function cardHtml(c,o){
   return'<div class="'+cls+'"'+style+'>'+inner+'</div>';
 }
 /* ---- Audio ---- */
-const MUSIC_VOL=0.5,SFX_VOL=0.5;
-const bgm=new Audio('audio/music.mp3');bgm.loop=true;bgm.volume=MUSIC_VOL;bgm.preload='auto';
-const sfx=new Audio('audio/pop.wav');sfx.volume=SFX_VOL;sfx.preload='auto';
+let vol=0.5;{const v=parseFloat(store.get('tn-vol'));if(v>=0&&v<=1)vol=v}
+const bgm=new Audio('audio/music.mp3');bgm.loop=true;bgm.volume=vol;bgm.preload='auto';
+const sfx=new Audio('audio/pop.wav');sfx.volume=vol;sfx.preload='auto';
+/* iPhones ignore audio.volume, so volume goes through a Web Audio gain node when the page is served over http(s) */
+let actx=null;
+const gains=[];
+function gainFor(el,v){
+  if(!/^https?:/.test(location.protocol))return;
+  try{
+    actx=actx||new(window.AudioContext||window.webkitAudioContext)();
+    const g=actx.createGain();g.gain.value=v;gains.push(g);
+    actx.createMediaElementSource(el).connect(g);g.connect(actx.destination);el.volume=1;
+  }catch(e){el.volume=v}
+}
+gainFor(bgm,vol);gainFor(sfx,vol);
+function setVol(v){
+  vol=v;
+  if(gains.length)gains.forEach(g=>{g.gain.value=v});else{bgm.volume=v;sfx.volume=v}
+}
+const wake=()=>{if(actx&&actx.state==='suspended')actx.resume().catch(()=>{})};
 let muted=store.get('tn-mute')==='1';
-function startMusic(){if(!muted)bgm.play().catch(()=>{})}
+function startMusic(){wake();if(!muted)bgm.play().catch(()=>{})}
 function paintMute(){const b=$('#mute');if(!b)return;b.textContent=muted?'♪ Sound off':'♪ Sound on';b.setAttribute('aria-pressed',String(muted))}
 function toggleMute(){
   muted=!muted;store.set('tn-mute',muted?'1':'0');paintMute();
   if(muted)bgm.pause();else startMusic();
 }
-function playPop(){if(muted)return;try{sfx.currentTime=0;sfx.play().catch(()=>{})}catch(e){}}
+function playPop(){if(muted)return;wake();try{sfx.currentTime=0;sfx.play().catch(()=>{})}catch(e){}}
 function initAudio(){
   paintMute();
   $('#mute').addEventListener('click',toggleMute);
+  const sl=$('#vol');sl.value=Math.round(vol*100);
+  sl.addEventListener('input',()=>{setVol(sl.value/100);store.set('tn-vol',String(sl.value/100))});
   /* browsers block autoplay, so start the music on the first tap or key press */
   const kick=()=>{startMusic();['pointerdown','keydown','touchend'].forEach(t=>document.removeEventListener(t,kick,true))};
   ['pointerdown','keydown','touchend'].forEach(t=>document.addEventListener(t,kick,true));
