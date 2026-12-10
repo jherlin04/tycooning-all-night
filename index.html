@@ -131,6 +131,7 @@ details ul{margin:10px 0 0;padding-left:18px;display:grid;gap:5px;color:#d6d6de}
     <div class="logo">Tycooning All <b>Night</b></div>
     <div class="ctl">
       <label>Avatar<button class="avbtn" id="avbtn" type="button" aria-expanded="false" aria-controls="picker" title="Choose avatar"></button></label>
+      <button class="btn alt sm" id="mute" type="button" aria-pressed="false" title="Turn sound on or off">♪ Sound on</button>
       <label for="pname">Your name<input id="pname" maxlength="14" autocomplete="off" placeholder="Enter a name" required aria-required="true"></label>
     </div>
   </header>
@@ -489,9 +490,29 @@ function cardHtml(c,o){
   if(o.btn)return'<button type="button" class="'+cls+'"'+style+' data-act="card" data-id="'+c+'" aria-pressed="'+(!!o.sel)+'" aria-label="'+esc(c)+'">'+inner+'</button>';
   return'<div class="'+cls+'"'+style+'>'+inner+'</div>';
 }
+/* ---- Audio ---- */
+const MUSIC_VOL=0.18,SFX_VOL=0.35;
+const bgm=new Audio('audio/music.mp3');bgm.loop=true;bgm.volume=MUSIC_VOL;bgm.preload='auto';
+const sfx=new Audio('audio/pop.wav');sfx.volume=SFX_VOL;sfx.preload='auto';
+let muted=store.get('tn-mute')==='1';
+function startMusic(){if(!muted)bgm.play().catch(()=>{})}
+function paintMute(){const b=$('#mute');if(!b)return;b.textContent=muted?'♪ Sound off':'♪ Sound on';b.setAttribute('aria-pressed',String(muted))}
+function toggleMute(){
+  muted=!muted;store.set('tn-mute',muted?'1':'0');paintMute();
+  if(muted)bgm.pause();else startMusic();
+}
+function playPop(){if(muted)return;try{sfx.currentTime=0;sfx.play().catch(()=>{})}catch(e){}}
+function initAudio(){
+  paintMute();
+  $('#mute').addEventListener('click',toggleMute);
+  /* browsers block autoplay, so start the music on the first tap or key press */
+  const kick=()=>{startMusic();['pointerdown','keydown','touchend'].forEach(t=>document.removeEventListener(t,kick,true))};
+  ['pointerdown','keydown','touchend'].forEach(t=>document.addEventListener(t,kick,true));
+}
 function showBanner(ev){
   const T={stop:['8 STOP','',''],wonder:['★ Wonder ★','','w'],rev:['Revolution','Order flipped','g'],counter:['Counter-revolution','Order restored','g'],s3:['3♠ strikes','Beats the Joker · trick ends','w'],fall:['Tycoon falls','Dropped to Beggar','']}[ev.t];
   if(!T)return;
+  playPop();
   const b=$('#banner');b.innerHTML='<div class="bn '+T[2]+'">'+T[0]+'<small>'+esc(nm(S,ev.by))+(T[1]?' · '+T[1]:'')+'</small></div>';
   clearTimeout(showBanner.t);showBanner.t=setTimeout(()=>{b.innerHTML=''},1550);
 }
@@ -638,7 +659,7 @@ function act(a,i,id){
 function init(){
   const n=store.get('tn-name');if(n)$('#pname').value=n;
   const v=validAv(store.get('tn-av'));if(v)myAv=v;
-  buildPicker();paintAvatarUi();
+  buildPicker();paintAvatarUi();initAudio();
   $('#pname').addEventListener('input',updateEntryButtons);
   $('#pname').addEventListener('change',()=>store.set('tn-name',$('#pname').value));
   document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;act(b.dataset.act,b.dataset.i,b.dataset.id)});
