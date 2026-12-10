@@ -147,7 +147,7 @@ details ul{margin:10px 0 0;padding-left:18px;display:grid;gap:5px;color:#d6d6de}
   <details>
     <summary>Rules at this table</summary>
     <ul>
-      <li>56 cards are dealt out, 14 each: the 52 regular cards, 2 Jokers and 2 <b>★ Wonder</b> cards. Wonders land wherever the deal puts them, so many players get none. They can never be traded.</li>
+      <li>56 cards are dealt out, 14 each: the 52 regular cards, 2 Jokers and 2 <b>★ Wonder</b> cards. The two Wonders always go to different players, so most players get none. They can never be traded.</li>
       <li>Strength, weakest to strongest: 3 4 5 6 7 8 9 10 J Q K A 2, then Joker, then Wonder.</li>
       <li>Lead a single, pair, triple or four of a kind. Everyone after must play the same number of cards and beat the last play, or pass. Passing locks you out until the trick ends.</li>
       <li>Jokers are wild inside a set (two 10s and a Joker count as three 10s). A lone Joker beats a 2, but a single <b>3♠</b> beats a lone Joker, ends the trick, and you lead again.</li>
@@ -173,7 +173,9 @@ const rl=r=>r==='T'?'10':r;
 const rankName=(ri,n)=>ri>=13?'Joker'+(n>1?'s':''):rl(RANKS[ri])+(n>1?'s':'');
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function deal(){
-  const d=[];for(const r of RANKS)for(const s of 'SHDC')d.push(r+s);d.push('JK1','JK2','WD0','WD1');shuffle(d);
+  const d=[];for(const r of RANKS)for(const s of 'SHDC')d.push(r+s);d.push('JK1','JK2','WD0','WD1');
+  /* the two Wonders must never land in the same hand */
+  do shuffle(d);while(d.indexOf('WD0')%4===d.indexOf('WD1')%4);
   const h={0:[],1:[],2:[],3:[]};d.forEach((c,i)=>h[i%4].push(c));return h;
 }
 const sortHand=h=>h.slice().sort((a,b)=>(isW(b)-isW(a))||baseOf(a)-baseOf(b)||a.localeCompare(b)); // Wonders first (leftmost)
@@ -405,11 +407,20 @@ function onConn(c){
   c.on('close',()=>{if(tok&&conns[tok]===c){delete conns[tok];broadcast();render()}});
   c.on('error',()=>{});
 }
+/* STUN finds each player's public address. TURN relays traffic when a direct link is impossible
+   (strict home routers, mobile data, school or work networks). Swap in your own TURN credentials
+   (e.g. a free metered.ca account) if the shared relay below is ever slow or down. */
+const PEER_OPTS={config:{iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:stun1.l.google.com:19302'},
+  {urls:'stun:stun.cloudflare.com:3478'},
+  {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}
+],iceCandidatePoolSize:4}};
 function openPeer(tries,keep){
   if(typeof Peer==='undefined'){statusMsg='The networking library did not load, so friends cannot join. You can still play with bots.';render();return}
   try{if(peer)peer.destroy()}catch(e){}
   peerReady=false;
-  peer=new Peer('tycoonnight-'+code);
+  peer=new Peer('tycoonnight-'+code,PEER_OPTS);
   peer.on('open',()=>{peerReady=true;if(statusMsg.indexOf('Reclaiming')===0)statusMsg='';errMsg='';render()});
   peer.on('connection',onConn);
   peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
@@ -441,14 +452,14 @@ function joinTable(c){
   if(typeof Peer==='undefined'){errMsg='The networking library did not load. Check your connection and reload.';render();return}
   role='client';S=null;errMsg='';statusMsg='Connecting to table '+code+'…';lastEv=-1;render();
   try{if(peer)peer.destroy()}catch(e){}
-  peer=new Peer();
+  peer=new Peer(undefined,PEER_OPTS);
   peer.on('open',()=>{
     hostConn=peer.connect('tycoonnight-'+code,{serialization:'json',reliable:true});
     hostConn.on('open',()=>{hostConn.send({t:'hello',token:myId})});
     hostConn.on('data',m=>{if(m&&m.t==='s'&&m.s){clearTimeout(joinTimer);S=m.s;errMsg='';statusMsg='';render()}});
     hostConn.on('close',()=>{errMsg='The host disconnected. If they reopen the table, reload this page to rejoin.';render()});
     hostConn.on('error',()=>{});
-    joinTimer=setTimeout(()=>{if(!S){errMsg='Could not reach table '+code+'. Check the code and make sure the host still has the page open.';statusMsg='';render()}},15000);
+    joinTimer=setTimeout(()=>{if(!S){errMsg='Could not reach table '+code+'. Check the code, and make sure the host still has the page open and visible (not minimised or in a background tab). If the code is right, try again, or switch networks (for example Wi-Fi to mobile data).';statusMsg='';render()}},25000);
   });
   peer.on('error',e=>{clearTimeout(joinTimer);statusMsg='';errMsg=(e&&e.type==='peer-unavailable')?'No table with code '+code+'. Check the code with the host.':'Network problem ('+((e&&e.type)||'error')+').';role=S?role:null;render()});
 }
