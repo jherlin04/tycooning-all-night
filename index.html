@@ -491,7 +491,7 @@ function cardHtml(c,o){
   return'<div class="'+cls+'"'+style+'>'+inner+'</div>';
 }
 /* ---- Audio ---- */
-const MUSIC_VOL=0.18,SFX_VOL=0.35;
+const MUSIC_VOL=0.5,SFX_VOL=0.5;
 const bgm=new Audio('audio/music.mp3');bgm.loop=true;bgm.volume=MUSIC_VOL;bgm.preload='auto';
 const sfx=new Audio('audio/pop.wav');sfx.volume=SFX_VOL;sfx.preload='auto';
 let muted=store.get('tn-mute')==='1';
