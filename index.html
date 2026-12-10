@@ -254,7 +254,7 @@ function startRound(N){
       const rich=seatAt(N,a),poor=seatAt(N,b);
       const give=N.hands[poor].filter(c=>!isW(c)).sort((x,y)=>baseOf(y)-baseOf(x)).slice(0,n);
       N.hands[poor]=N.hands[poor].filter(c=>!give.includes(c));N.hands[rich]=N.hands[rich].concat(give);
-      N.trade[k++]={rich,poor,n,done:false,got:give};
+      N.trade[k++]={rich,poor,n,done:false,got:give,gave:give.slice(),back:[]};
     }
     N.phase='trade';
   }
@@ -263,7 +263,7 @@ function giveBack(N,k,cards){
   const t=N.trade[k];
   if(!t||t.done||cards.length!==t.n||cards.some(c=>isW(c)||!N.hands[t.rich].includes(c)))return false;
   N.hands[t.rich]=N.hands[t.rich].filter(c=>!cards.includes(c));N.hands[t.poor]=N.hands[t.poor].concat(cards);
-  t.done=true;N.n++;return true;
+  t.back=cards.slice();t.done=true;N.n++;return true;
 }
 function botMove(N,seat){
   const h=N.hands[seat],rev=N.revolution,t=N.table;
@@ -363,7 +363,7 @@ function viewFor(tok){
     v.seats[i].id=s.id&&s.id===tok?'me':(s.id?'x':'');
     v.seats[i].off=!!(s.id&&!s.bot&&s.id!==myId&&!conns[s.id]);
   }
-  for(const k in v.trade)if(v.trade[k].rich!==me)v.trade[k].got=[];
+  for(const k in v.trade){const t=v.trade[k];if(t.rich!==me)t.got=[];if(t.poor!==me){t.gave=[];t.back=[]}}
   v.hostId='x';return v;
 }
 function broadcast(){for(const tok in conns){const c=conns[tok];if(c&&c.open){try{c.send({t:'s',s:viewFor(tok)})}catch(e){}}}}
@@ -613,8 +613,10 @@ function boardHtml(){
   h+='</section><section class="me">';
   if(me>=0){
     const hand=sortHand(S.hands[me]);sel=new Set([...sel].filter(c=>hand.includes(c)));
-    const got=ph==='trade'?Object.values(S.trade).filter(t=>t.rich===me).flatMap(t=>t.got):[];
-    h+='<div class="row" style="justify-content:center">'+avHtml(S.seats[me].av,'',botAv(me))+'<b>'+esc(nm(S,me))+'</b>'+(S.ranks[me]!=null?'<span class="tag d">'+TITLES[S.ranks[me]]+'</span>':'')+(S.fallen===me?'<span class="tag">Fell to Beggar</span>':'')+'</div><div class="hint" id="hint"></div><div class="row" style="justify-content:center" id="ctrl"></div>';
+    const got=ph==='trade'?Object.values(S.trade).flatMap(t=>t.rich===me?t.got:(t.poor===me?(t.back||[]):[])):[];
+    const pt=ph==='trade'?Object.values(S.trade).find(t=>t.poor===me):null;
+    const tradeRow=pt&&(pt.gave||[]).length?'<div class="row" style="justify-content:center;align-items:center;gap:8px"><span class="note" style="margin:0">You gave</span>'+sortHand(pt.gave).map(c=>cardHtml(c)).join('')+(pt.done&&(pt.back||[]).length?'<span class="note" style="margin:0 0 0 10px">You got back</span>'+sortHand(pt.back).map(c=>cardHtml(c)).join(''):'')+'</div>':'';
+    h+='<div class="row" style="justify-content:center">'+avHtml(S.seats[me].av,'',botAv(me))+'<b>'+esc(nm(S,me))+'</b>'+(S.ranks[me]!=null?'<span class="tag d">'+TITLES[S.ranks[me]]+'</span>':'')+(S.fallen===me?'<span class="tag">Fell to Beggar</span>':'')+'</div><div class="hint" id="hint"></div><div class="row" style="justify-content:center" id="ctrl"></div>'+tradeRow;
     h+='<div class="hand'+(ph==='play'&&S.turn!==me?' dim':'')+'">'+hand.map(c=>cardHtml(c,{btn:true,sel:sel.has(c),recv:got.includes(c)})).join('')+'</div>';
   }else h+='<p class="note" style="text-align:center">You are watching this game.</p>';
   h+='</section>';
@@ -640,7 +642,7 @@ function controls(){
     const pk=Object.keys(S.trade).find(x=>S.trade[x].poor===me);
     if(k!=null){const t=S.trade[k];hh='Pick '+t.n+' card'+(t.n>1?'s':'')+' to give '+nm(S,t.poor)+'. Cards marked IN came from them.';
       cc='<button class="btn" type="button" data-act="give"'+(sel.size===t.n?'':' disabled')+'>Give '+t.n+'</button>'}
-    else if(pk!=null){const t=S.trade[pk];hh='You handed your '+t.n+' best card'+(t.n>1?'s':'')+' to '+nm(S,t.rich)+(t.done?' and got '+t.n+' back.':'. Waiting for their pick.')}
+    else if(pk!=null){const t=S.trade[pk];hh='You handed your '+t.n+' best card'+(t.n>1?'s':'')+' to '+nm(S,t.rich)+(t.done?' and got '+t.n+' back (marked IN).':'. Waiting for their pick.')}
     else hh='Waiting for the others to finish trading…';
   }
   hint.textContent=hh;ctrl.innerHTML=cc;
