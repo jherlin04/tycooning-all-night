@@ -296,7 +296,7 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 let myId=store.get('tn-token');
 if(!myId){myId=Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)+Date.now().toString(36);store.set('tn-token',myId)}
-let S=null,role=null,peer=null,peerReady=false,hostConn=null,conns={},code='',errMsg='',statusMsg='',lastEv=-1,sel=new Set(),botTimer=null,joinTimer=null,leaveArmed=false,myAv='a0',flashT=null;
+let S=null,role=null,peer=null,peerReady=false,hostConn=null,conns={},code='',errMsg='',statusMsg='',lastEv=-1,sel=new Set(),botTimer=null,joinTimer=null,leaveArmed=false,hostTools=false,botArmed=-1,myAv='a0',flashT=null;
 const blank=()=>({id:'',name:'',bot:false,av:''});
 const botAv=i=>'a'+((i*2+1)%AV.length);
 const taken=s=>!!(s&&(s.id||s.bot));
@@ -469,7 +469,7 @@ function leave(){
   clearTimeout(botTimer);clearTimeout(joinTimer);
   if(role==='host')store.del('tn-host');
   try{if(peer)peer.destroy()}catch(e){}
-  peer=null;peerReady=false;hostConn=null;conns={};S=null;role=null;code='';errMsg='';statusMsg='';sel.clear();leaveArmed=false;lastEv=-1;
+  peer=null;peerReady=false;hostConn=null;conns={};S=null;role=null;code='';errMsg='';statusMsg='';sel.clear();leaveArmed=false;hostTools=false;botArmed=-1;lastEv=-1;
   try{history.replaceState(null,'',location.pathname)}catch(e){}
   render();
 }
@@ -635,11 +635,15 @@ function boardHtml(){
     h+='<div class="hand'+(ph==='play'&&S.turn!==me?' dim':'')+'">'+hand.map(c=>cardHtml(c,{btn:true,sel:sel.has(c),recv:got.includes(c)})).join('')+'</div>';
   }else h+='<p class="note" style="text-align:center">You are watching this game.</p>';
   h+='</section>';
-  if(isHost()){
-    const hs=[0,1,2,3].filter(i=>!S.seats[i].bot&&S.seats[i].id&&S.seats[i].id!==myId);
-    if(hs.length)h+='<div class="row"><span class="note">Someone left?</span>'+hs.map(i=>'<button class="btn sm ghost" type="button" data-act="tobot" data-i="'+i+'">Replace '+esc(nm(S,i))+' with a bot</button>').join('')+'</div>';
-  }
   return h;
+}
+/* Host tools: lives at the top of the page, away from the hand, and needs two clicks to replace a player */
+const botSeats=()=>(S&&isHost()&&S.phase!=='lobby')?[0,1,2,3].filter(i=>!S.seats[i].bot&&S.seats[i].id&&S.seats[i].id!==myId):[];
+function hostToolsHtml(){
+  const hs=botSeats();if(!hostTools||!hs.length)return'';
+  return'<section class="panel" style="display:grid;gap:10px"><div class="row" style="justify-content:space-between"><h3>Host tools</h3><button class="btn sm ghost" type="button" data-act="htools">Close</button></div>'+
+    '<p class="note" style="margin:0">If a player left and the game is waiting on them, replace them with a bot. The bot takes over their hand.</p>'+
+    '<div class="row">'+hs.map(i=>'<button class="btn sm'+(botArmed===i?'':' ghost')+'" type="button" data-act="tobot" data-i="'+i+'">'+(botArmed===i?'Really replace '+esc(nm(S,i))+'? Click again':'Replace '+esc(nm(S,i))+' with a bot')+'</button>').join('')+'</div></section>';
 }
 function controls(){
   const me=mySeat(),hint=$('#hint'),ctrl=$('#ctrl');if(!hint||!ctrl)return;
@@ -679,11 +683,11 @@ function endHtml(){
 function render(){
   checkEvent();
   const app=$('#app');
-  $('#status').innerHTML=(errMsg?'<span class="err">'+esc(errMsg)+'</span> ':'')+esc(statusMsg)+(role?' <button class="btn sm ghost" type="button" data-act="leave">'+(leaveArmed?'Really leave? Click again':(role==='host'?'Close table':'Leave table'))+'</button>':'');
+  $('#status').innerHTML=(errMsg?'<span class="err">'+esc(errMsg)+'</span> ':'')+esc(statusMsg)+(botSeats().length?' <button class="btn sm ghost" type="button" data-act="htools" aria-expanded="'+hostTools+'">Host tools</button>':'')+(role?' <button class="btn sm ghost" type="button" data-act="leave">'+(leaveArmed?'Really leave? Click again':(role==='host'?'Close table':'Leave table'))+'</button>':'');
   let h='';
   if(!S){h=role?'':startHtml()}
   else if(S.phase==='lobby')h=lobbyHtml();
-  else{h=boardHtml();if(S.phase==='roundEnd')h+=resultsHtml();if(S.phase==='gameEnd')h=endHtml()+h}
+  else{h=hostToolsHtml()+boardHtml();if(S.phase==='roundEnd')h+=resultsHtml();if(S.phase==='gameEnd')h=endHtml()+h}
   const keep=document.activeElement&&document.activeElement.id==='joincode'?document.activeElement.value:null;
   app.innerHTML=h;
   if(keep!==null&&$('#joincode'))$('#joincode').value=keep;
@@ -696,6 +700,8 @@ function act(a,i,id){
     case'create':hostTable();return;
     case'join':joinTable(($('#joincode')||{}).value||'');return;
     case'resume':resumeTable();return;
+    case'htools':hostTools=!hostTools;botArmed=-1;render();return;
+    case'tobot':if(botArmed!==+i){botArmed=+i;render();setTimeout(()=>{if(botArmed===+i){botArmed=-1;render()}},4000)}else{botArmed=-1;hostTools=false;dispatch({a:'tobot',i:+i})}return;
     case'leave':if(!leaveArmed){leaveArmed=true;render();setTimeout(()=>{if(leaveArmed){leaveArmed=false;render()}},4000)}else leave();return;
     case'copy':{const link=location.href.split('#')[0]+'#'+code;try{navigator.clipboard.writeText(link).then(()=>flash('Invite link copied.'),()=>flash('Copy failed. Share this link: '+link))}catch(e){flash('Share this link: '+link)}return}
     case'card':if(!S)return;if(S.phase==='trade'&&isW(id))return;if(sel.has(id))sel.delete(id);else sel.add(id);render();return;
