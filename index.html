@@ -602,9 +602,11 @@ function cardHtml(c,o){
 }
 /* ---- Audio ---- */
 let vol=0.5;{const v=parseFloat(store.get('tn-vol'));if(v>=0&&v<=1)vol=v}
-const bgm=new Audio('audio/music.mp3');bgm.loop=true;bgm.volume=vol;bgm.preload='auto';
-const sfx=new Audio('audio/pop.wav');sfx.volume=vol;sfx.preload='auto';
-const bgmRev=new Audio('audio/revolution.mp3');bgmRev.loop=true;bgmRev.volume=vol;bgmRev.preload='auto';
+const assetBase=new URL(location.href);assetBase.pathname=assetBase.pathname.replace(/(?:\/index\.html|\/)?$/,'/');
+const audioUrl=name=>new URL('audio/'+name,assetBase).href;
+const bgm=new Audio(audioUrl('music.mp3'));bgm.loop=true;bgm.volume=vol;bgm.preload='auto';
+const sfx=new Audio(audioUrl('pop.wav'));sfx.volume=vol;sfx.preload='auto';
+const bgmRev=new Audio(audioUrl('revolution.mp3'));bgmRev.loop=true;bgmRev.volume=vol;bgmRev.preload='auto';
 /* Volume goes through a Web Audio gain node when served over http(s); otherwise plain audio.volume */
 let actx=null;const gains=[];
 function gainFor(el,v){
